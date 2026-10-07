@@ -33,6 +33,7 @@ func JobValuationCutInternal() error {
 		/*"MRO.L"*/ 97: CONST_FX_GBP,
 		/*"BATS.L"*/ 3280: CONST_FX_GBP,
 		/*"DWL.L"*/ 3737: CONST_FX_GBP,
+		/*"ROSE.L"*/ 6460: CONST_FX_GBP,
 		/*"U11.SI"*/ 3126: CONST_FX_SGD,
 		/*"BOL.PA"*/ 55: CONST_FX_EUR,
 		/*"HEIO.AS"*/ 6486: CONST_FX_EUR,
