@@ -19,26 +19,6 @@ func setupRouter(router *mux.Router) {
 
 func JobValuationCutInternal() error {
 	log.Println("JobValuationCutInternal: Called...")
-	CONST_FX_EUR := 0.86
-	CONST_FX_GBP := 74.00
-	CONST_FX_HKD := 7.79
-	CONST_FX_JPY := 156.61
-	CONST_FX_SGD := 1.28
-	rates := map[int]float64{
-		/*"1373.HK"*/ 76: CONST_FX_HKD,
-		/*"2788.HK"*/ 3288: CONST_FX_HKD,
-		/*"0113.HK"*/ 7129: CONST_FX_HKD,
-		/*"6670.T"*/ 2451: CONST_FX_JPY,
-		/*"8074.T"*/ 3303: CONST_FX_JPY,
-		/*"MRO.L"*/ 97: CONST_FX_GBP,
-		/*"BATS.L"*/ 3280: CONST_FX_GBP,
-		/*"DWL.L"*/ 3737: CONST_FX_GBP,
-		/*"ROSE.L"*/ 6460: CONST_FX_GBP,
-		/*"U11.SI"*/ 3126: CONST_FX_SGD,
-		/*"BOL.PA"*/ 55: CONST_FX_EUR,
-		/*"HEIO.AS"*/ 6486: CONST_FX_EUR,
-		/*"DOM.L"*/ 6805: CONST_FX_GBP,
-	}
 
 	// Update price, value, index for all active by price positions
 	var positions []api.JsonPosition
@@ -55,13 +35,27 @@ func JobValuationCutInternal() error {
 				return err
 			}
 
+			var ref api.JsonRefData
+			err = api.RefDataByID(positions[i].RefDataID, &ref)
+			if err != nil {
+				return err
+			}
+
 			fx := 1.0
-			if val, ok := rates[positions[i].RefDataID]; ok {
-				fx = val
+			if ref.FxRefDataID != 0 {
+				var fxMd api.JsonMarketData
+				err = api.MarketDataByRefDataID(ref.FxRefDataID, &fxMd)
+				if err != nil {
+					return err
+				}
+				fx = fxMd.Last
+				if ref.FxRefDataID == 7146 {
+					fx = fx / 100
+				}
 			}
 
 			positions[i].Price = md.Last
-			positions[i].Value = api.Round(positions[i].Price*(1.0/fx)*positions[i].Quantity, 0.01)
+			positions[i].Value = api.Round(positions[i].Price*(1.0*fx)*positions[i].Quantity, 0.01)
 			positions[i].Index = positions[i].Value * positions[i].Divisor
 			err = api.PutPosition(positions[i])
 			if err != nil {

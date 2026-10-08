@@ -454,6 +454,7 @@ type JsonRefData struct {
 	Sector             string `json:"sector" db:"sector"`
 	Industry           string `json:"industry" db:"industry"`
 	Active             bool   `json:"active" db:"active"`
+	FxRefDataID        int    `json:"fxRefDataId" db:"fx_ref_data_id"`
 }
 
 type JsonMarketData struct {
