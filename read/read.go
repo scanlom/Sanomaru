@@ -63,6 +63,7 @@ func setupRouter(router *mux.Router) {
 	router.HandleFunc("/blue-lion/read/portfolios-history-max-date", PortfoliosHistoryMaxDate).Methods("GET")
 	router.HandleFunc("/blue-lion/read/portfolios-history-max-index", PortfoliosHistoryMaxIndexByPortfolioID).Queries("portfolioId", "").Methods("GET")
 	router.HandleFunc("/blue-lion/read/positions/{id}", PositionsByID).Methods("GET")
+	router.HandleFunc("/blue-lion/read/positions", PositionsByRefDataIDPortfolioID).Queries("refDataId", "", "portfolioId", "").Methods("GET")
 	router.HandleFunc("/blue-lion/read/positions", PositionsBySymbolPortfolioID).Queries("symbol", "", "portfolioId", "").Methods("GET")
 	router.HandleFunc("/blue-lion/read/positions", Positions).Methods("GET")
 	router.HandleFunc("/blue-lion/read/positions-history", PositionsHistoryByPortfolioIDDate).Queries("portfolioId", "", "date", "").Methods("GET")
@@ -82,6 +83,7 @@ func setupRouter(router *mux.Router) {
 	router.HandleFunc("/blue-lion/read/transactions", TransactionsByPositionID).Methods("GET").Queries("positionId", "").Methods("GET")
 	router.HandleFunc("/blue-lion/read/transactions", TransactionsByPortfolioID).Methods("GET").Queries("portfolioId", "").Methods("GET")
 	router.HandleFunc("/blue-lion/read/transactions", Transactions).Methods("GET")
+	router.HandleFunc("/blue-lion/read/transactions-last", TransactionsLast).Methods("GET")
 	router.HandleFunc("/blue-lion/read/factors", FactorsByTicker).Queries("ticker", "").Methods("GET")
 	router.HandleFunc("/blue-lion/read/conversion", ConversionByTicker).Queries("ticker", "").Methods("GET")
 	router.HandleFunc("/blue-lion/read/users", Users).Methods("GET")
@@ -98,6 +100,25 @@ func RestHandleGet(w http.ResponseWriter, r *http.Request, msg string, ptr inter
 	}
 
 	err = db.Select(ptr, api.JsonToSelect(obj, table, ""))
+	if err != nil {
+		api.ErrorHttp(err, w, http.StatusInternalServerError)
+		return
+	}
+	json.NewEncoder(w).Encode(ptr)
+
+	api.Exit(msg, ptr)
+}
+
+func RestHandleGetOne(w http.ResponseWriter, r *http.Request, msg string, ptr interface{}, obj interface{}, table string) {
+	api.Enter(msg, w, r)
+
+	db, err := api.DbConnect()
+	if err != nil {
+		api.ErrorHttp(err, w, http.StatusInternalServerError)
+		return
+	}
+
+	err = db.Get(ptr, api.JsonToSelect(obj, table, ""))
 	if err != nil {
 		api.ErrorHttp(err, w, http.StatusInternalServerError)
 		return
@@ -1262,6 +1283,11 @@ func Transactions(w http.ResponseWriter, r *http.Request) {
 	RestHandleGet(w, r, "Read-Transactions", &ret, foo, "transactions ORDER BY date DESC, id DESC LIMIT 50")
 }
 
+func TransactionsLast(w http.ResponseWriter, r *http.Request) {
+	foo := api.JsonTransaction{}
+	RestHandleGetOne(w, r, "Read-Transactions", &foo, foo, "transactions WHERE id=(SELECT MAX(id) FROM transactions)")
+}
+
 func TransactionsByPositionID(w http.ResponseWriter, r *http.Request) {
 	api.Enter("Read-TransactionsByPositionID", w, r)
 
@@ -1639,6 +1665,34 @@ func Positions(w http.ResponseWriter, r *http.Request) {
 	RestHandleGet(w, r, "Read-Positions", &ret, foo, "positions WHERE active=true ORDER BY portfolio_id,id ASC")
 }
 
+func PositionsByRefDataIDPortfolioID(w http.ResponseWriter, r *http.Request) {
+	api.Enter("Read-PositionsByRefDataIDPortfolioID", w, r)
+
+	args := new(api.RestRefDataIDPortfolioIDInput)
+	decoder := schema.NewDecoder()
+	err := decoder.Decode(args, r.URL.Query())
+	if err != nil {
+		api.ErrorHttp(err, w, http.StatusBadRequest)
+		return
+	}
+
+	db, err := api.DbConnect()
+	if err != nil {
+		api.ErrorHttp(err, w, http.StatusInternalServerError)
+		return
+	}
+
+	ret := api.JsonPosition{}
+	err = db.Get(&ret, api.JsonToSelect(api.JsonPosition{}, fmt.Sprintf("positions WHERE ref_data_id=%d and portfolio_id=%d and active=true", args.RefDataID, args.PortfolioID), ""))
+	if err != nil {
+		api.ErrorHttp(err, w, http.StatusInternalServerError)
+		return
+	}
+	json.NewEncoder(w).Encode(&ret)
+
+	api.Exit("Read-PositionsByRefDataIDPortfolioID", ret)
+}
+
 func PositionsBySymbolPortfolioID(w http.ResponseWriter, r *http.Request) {
 	api.Enter("Read-PositionsBySymbolPortfolioID", w, r)
 
@@ -1936,6 +1990,15 @@ func EnrichPosition(p api.JsonPosition) (api.JsonEnrichedPosition, error) {
 		ep.PercentPortfolio = api.Round(p.Value/portfolio.Value, 0.0001)
 	}
 
+	if ep.Active && refData.FxRefDataID > 0 {
+		var fxPosition api.JsonPosition
+		err = api.PositionsByRefDataIDPortfolioID(refData.FxRefDataID, portfolio.ID, &fxPosition)
+		if err != nil {
+			return ep, err
+		}
+		ep.FXPositionID = fxPosition.ID
+	}
+
 	return ep, nil
 }
 
@@ -2010,6 +2073,9 @@ func EnrichedPositionsByPortfolioIDInternal(w http.ResponseWriter, r *http.Reque
 	}
 
 	sort.Slice(ret, func(i, j int) bool {
+		if ret[i].FX != ret[j].FX {
+			return !ret[i].FX
+		}
 		return ret[i].Value > ret[j].Value
 	})
 

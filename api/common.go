@@ -73,6 +73,11 @@ type RestSymbolInput struct {
 	Symbol string `schema:"symbol"`
 }
 
+type RestRefDataIDPortfolioIDInput struct {
+	RefDataID   int `schema:"refDataId"`
+	PortfolioID int `schema:"portfolioId"`
+}
+
 type RestSymbolPortfolioIDInput struct {
 	Symbol      string `schema:"symbol"`
 	PortfolioID int    `schema:"portfolioId"`
@@ -790,6 +795,7 @@ type JsonPosition struct {
 	Model                float64 `json:"model" db:"model"`
 	PricingType          int     `json:"pricingType" db:"pricing_type"`
 	Active               bool    `json:"active" db:"active"`
+	FX                   bool    `json:"fx" db:"fx"`
 }
 
 type JsonPositionHistory struct {
@@ -803,6 +809,7 @@ type JsonEnrichedPosition struct {
 	Symbol           string  `json:"symbol" db:"symbol"`
 	Description      string  `json:"description" db:"description"`
 	PercentPortfolio float64 `json:"percentPortfolio"`
+	FXPositionID     int     `json:"fxPositionId"`
 }
 
 type JsonEnrichedPositionHistory struct {
@@ -812,19 +819,21 @@ type JsonEnrichedPositionHistory struct {
 }
 
 type JsonTransaction struct {
-	ID              int            `json:"id" db:"id"`
-	Date            string         `json:"date" db:"date"`
-	Type            int            `json:"type" db:"type"`
-	SubType         int            `json:"subType" db:"sub_type"`
-	PositionID      int            `json:"positionId" db:"position_id"`
-	PortfolioID     int            `json:"portfolioId" db:"portfolio_id"`
-	Value           float64        `json:"value" db:"value"`
-	Quantity        float64        `json:"quantity" db:"quantity"`
-	PositionBefore  types.JSONText `json:"positionBefore" db:"position_before"`
-	PositionAfter   types.JSONText `json:"positionAfter" db:"position_after"`
-	PortfolioBefore types.JSONText `json:"portfolioBefore" db:"portfolio_before"`
-	PortfolioAfter  types.JSONText `json:"portfolioAfter" db:"portfolio_after"`
-	Note            string         `json:"note" db:"note"`
+	ID               int            `json:"id" db:"id"`
+	Date             string         `json:"date" db:"date"`
+	Type             int            `json:"type" db:"type"`
+	SubType          int            `json:"subType" db:"sub_type"`
+	PositionID       int            `json:"positionId" db:"position_id"`
+	PortfolioID      int            `json:"portfolioId" db:"portfolio_id"`
+	Value            float64        `json:"value" db:"value"`
+	Quantity         float64        `json:"quantity" db:"quantity"`
+	PositionBefore   types.JSONText `json:"positionBefore" db:"position_before"`
+	PositionAfter    types.JSONText `json:"positionAfter" db:"position_after"`
+	PortfolioBefore  types.JSONText `json:"portfolioBefore" db:"portfolio_before"`
+	PortfolioAfter   types.JSONText `json:"portfolioAfter" db:"portfolio_after"`
+	Note             string         `json:"note" db:"note"`
+	FXPositionBefore types.JSONText `json:"fxPositionBefore" db:"fx_position_before"`
+	FXPositionAfter  types.JSONText `json:"fxPositionAfter" db:"fx_position_after"`
 }
 
 type JsonFactors struct {

@@ -217,6 +217,13 @@ func Positions(slice *[]JsonPosition) error {
 	)
 }
 
+func PositionsByRefDataIDPortfolioID(refDataId int, portfolioId int, ret *JsonPosition) error {
+	return RestGetByUrl("PositionsByRefDataIDPortfolioID",
+		fmt.Sprintf("http://localhost:8081/blue-lion/read/positions?refDataId=%d&portfolioId=%d", refDataId, portfolioId),
+		ret,
+	)
+}
+
 func PositionsBySymbolPortfolioID(symbol string, portfolioId int, ret *JsonPosition) error {
 	return RestGetByUrl("PositionBySymbolPortfolioID",
 		fmt.Sprintf("http://localhost:8081/blue-lion/read/positions?symbol=%s&portfolioId=%d", symbol, portfolioId),
@@ -332,6 +339,13 @@ func PositionsHistoryByPositionIDDate(positionId int, date string, ret *JsonPosi
 func PositionsHistoryFirst(positionId int, ret *JsonPositionHistory) error {
 	return RestGetByUrl("PositionsHistoryFirst",
 		fmt.Sprintf("http://localhost:8081/blue-lion/read/positions-history-first?positionId=%d", positionId),
+		ret,
+	)
+}
+
+func TransactionsLast(ret *JsonTransaction) error {
+	return RestGetByUrl("TransactionsLast",
+		"http://localhost:8081/blue-lion/read/transactions-last",
 		ret,
 	)
 }

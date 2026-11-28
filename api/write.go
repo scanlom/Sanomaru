@@ -124,3 +124,9 @@ func DeletePortfoliosHistoryByDate(date string) error {
 		fmt.Sprintf("http://localhost:8083/blue-lion/write/portfolios-history?date=%s", date),
 	)
 }
+
+func DeleteTransaction(id int) error {
+	return RestDeleteByUrl("DeleteTransaction",
+		fmt.Sprintf("http://localhost:8083/blue-lion/write/transactions/%d", id),
+	)
+}

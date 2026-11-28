@@ -45,6 +45,8 @@ func setupRouter(router *mux.Router) {
 	router.HandleFunc("/blue-lion/write/positions-history", PositionsHistory).Methods("POST")
 	router.HandleFunc("/blue-lion/write/transactions", Transactions).Methods("POST")
 	router.HandleFunc("/blue-lion/write/transactions/{id}", TransactionsByID).Methods("PUT")
+	router.HandleFunc("/blue-lion/write/transactions/{id}", TransactionsByIDDelete).Methods("DELETE")
+
 }
 
 func RestHandlePost(w http.ResponseWriter, r *http.Request, msg string, ptr interface{}, obj interface{}, table string) {
@@ -195,6 +197,10 @@ func Transactions(w http.ResponseWriter, r *http.Request) {
 func TransactionsByID(w http.ResponseWriter, r *http.Request) {
 	var ret api.JsonTransaction
 	RestHandlePut(w, r, "Write-TransactionsByID", &ret, ret, "transactions")
+}
+
+func TransactionsByIDDelete(w http.ResponseWriter, r *http.Request) {
+	RestHandleDelete(w, r, "Write-TransactionsByIDDelete", "transactions")
 }
 
 func Projections(w http.ResponseWriter, r *http.Request) {

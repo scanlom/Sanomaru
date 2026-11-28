@@ -28,7 +28,8 @@ func JobValuationCutInternal() error {
 	}
 
 	for i := range positions {
-		if positions[i].Active && api.CONST_PRICING_TYPE_BY_PRICE == positions[i].PricingType && positions[i].Quantity > api.CONST_FUDGE {
+		if positions[i].Active && api.CONST_PRICING_TYPE_BY_PRICE == positions[i].PricingType &&
+			(positions[i].Quantity > api.CONST_FUDGE || positions[i].Quantity < api.CONST_FUDGE*-1.0) {
 			var md api.JsonMarketData
 			err = api.MarketDataByRefDataID(positions[i].RefDataID, &md)
 			if err != nil {
@@ -198,6 +199,7 @@ func ExecuteBookTransaction(w http.ResponseWriter, r *http.Request) {
 	var ret api.JsonTransaction
 	var portfolio api.JsonEnrichedPortfolio
 	var position api.JsonEnrichedPosition
+	var fxPosition api.JsonEnrichedPosition
 	err := json.NewDecoder(r.Body).Decode(&ret)
 	if err != nil {
 		api.ErrorHttp(err, w, http.StatusInternalServerError)
@@ -235,54 +237,123 @@ func ExecuteBookTransaction(w http.ResponseWriter, r *http.Request) {
 			api.ErrorHttp(err, w, http.StatusInternalServerError)
 			return
 		}
+
+		if position.FXPositionID > 0 {
+			err = api.EnrichedPositionsByID(position.FXPositionID, &fxPosition)
+			if err != nil {
+				api.ErrorHttp(err, w, http.StatusInternalServerError)
+				return
+			}
+
+			ret.FXPositionBefore, err = json.Marshal(fxPosition)
+			if err != nil {
+				api.ErrorHttp(err, w, http.StatusInternalServerError)
+				return
+			}
+
+			log.Printf("FX: This is a %s txn", fxPosition.Symbol)
+		} else {
+			log.Println("No FX: This is a USD txn")
+		}
+	}
+
+	valueUSD := ret.Value
+	if fxPosition.ID > 0 {
+		var fxMd api.JsonMarketData
+		err = api.MarketDataByRefDataID(fxPosition.RefDataID, &fxMd)
+		if err != nil {
+			api.ErrorHttp(err, w, http.StatusInternalServerError)
+			return
+		}
+		fx := fxMd.Last
+		if fxPosition.RefDataID == 7146 {
+			fx = fx / 100
+		}
+		valueUSD = api.Round(ret.Value*(1.0*fx), 0.01)
 	}
 
 	// Do the work
 	switch ret.Type {
 	case api.CONST_TXN_TYPE_BUY:
 		log.Println("Run-ExecuteBookTransaction: Handling CONST_TXN_TYPE_BUY")
-		portfolio.Cash -= ret.Value
-		position.Quantity += ret.Quantity
-		position.Value += ret.Value
-		position.TotalCashInfusion += ret.Value
-		position.CostBasis += ret.Value
-		if position.Index == 0.0 {
-			// Start index at 100.0 so we can easily check total pct gain
-			position.Index = 100.0
+		if fxPosition.ID > 0 {
+			// Did we sell down to zero? Float qty's (VNE) caught us out in our python script, so we compare with a fudge
+			if fxPosition.Quantity-ret.Value < api.CONST_FUDGE {
+				fxPosition.Quantity = 0.0
+				fxPosition.Value = 0.0
+			} else {
+				fxPosition.Quantity -= ret.Value
+				fxPosition.Value -= valueUSD
+			}
+		} else {
+			portfolio.Cash -= ret.Value
 		}
-		position.Divisor = position.Index / position.Value
+		position.Quantity += ret.Quantity
+		position.Value += valueUSD
+		if !position.FX { // For FX buys and sells we don't track pnl
+			position.TotalCashInfusion += valueUSD
+			position.CostBasis += valueUSD
+			if position.Index == 0.0 {
+				// Start index at 100.0 so we can easily check total pct gain
+				position.Index = 100.0
+			}
+			position.Divisor = position.Index / position.Value
+		}
 	case api.CONST_TXN_TYPE_SELL:
 		log.Println("Run-ExecuteBookTransaction: Handling CONST_TXN_TYPE_SELL")
-		portfolio.Cash += ret.Value
-		position.TotalCashInfusion -= ret.Value
+		if fxPosition.ID > 0 {
+			fxPosition.Quantity += ret.Value
+			fxPosition.Value += valueUSD
+		} else {
+			portfolio.Cash += ret.Value
+		}
 
 		// Did we sell down to zero? Float qty's (VNE) caught us out in our python script, so we compare with a fudge
 		if (position.PricingType == api.CONST_PRICING_TYPE_BY_PRICE && position.Quantity-ret.Quantity < api.CONST_FUDGE) ||
 			(position.PricingType == api.CONST_PRICING_TYPE_BY_VALUE && position.Value-ret.Value < api.CONST_FUDGE) {
-			position.CostBasis = 0.0
 			position.Quantity = 0.0
 			position.Value = 0.0
-			// Index is calculated one final time, and divisor is frozen at the final value
-			position.Index = ret.Value * position.Divisor
-		} else {
-			if position.PricingType == api.CONST_PRICING_TYPE_BY_PRICE {
-				position.CostBasis -= position.CostBasis * (ret.Quantity / position.Quantity)
-			} else {
-				position.CostBasis -= position.CostBasis * (ret.Value / position.Value)
+			if !position.FX { // For FX buys and sells we don't track pnl
+				position.CostBasis = 0.0
+				position.TotalCashInfusion -= valueUSD
+				// Index is calculated one final time, and divisor is frozen at the final value
+				position.Index = valueUSD * position.Divisor
 			}
+		} else {
+			beforeQuantity := position.Quantity
+			beforeValue := position.Value
 			position.Quantity -= ret.Quantity
-			position.Value -= ret.Value
-			position.Divisor = position.Index / position.Value
+			position.Value -= valueUSD
+
+			if !position.FX { // For FX buys and sells we don't track pnl
+				if position.PricingType == api.CONST_PRICING_TYPE_BY_PRICE {
+					position.CostBasis -= position.CostBasis * (ret.Quantity / beforeQuantity)
+				} else {
+					position.CostBasis -= position.CostBasis * (valueUSD / beforeValue)
+				}
+				position.Divisor = position.Index / position.Value
+				position.TotalCashInfusion -= valueUSD
+			}
 		}
 	case api.CONST_TXN_TYPE_DIV:
 		log.Println("Run-ExecuteBookTransaction: Handling CONST_TXN_TYPE_DIV")
-		portfolio.Cash += ret.Value
-		position.AccumulatedDividends += ret.Value
-		// A dividend may come in after a position is sold down, we've decided to drop this for final index calculation, as there is no good way to handle it
-		if position.Value > 0.0 {
-			// Due to the dividend the index will increase, but then we basically immediately take the dividend out
-			position.Index = (position.Value + ret.Value) * position.Divisor
-			position.Divisor = position.Index / position.Value
+		if position.FX {
+			position.Quantity += ret.Value
+			position.Value += valueUSD
+		} else if fxPosition.ID > 0 {
+			fxPosition.Quantity += ret.Value
+			fxPosition.Value += valueUSD
+		} else {
+			portfolio.Cash += ret.Value
+		}
+		if !position.FX { // For FX buys and sells we don't track pnl
+			position.AccumulatedDividends += valueUSD
+			// A dividend may come in after a position is sold down, we've decided to drop this for final index calculation, as there is no good way to handle it
+			if position.Value > 0.0 {
+				// Due to the dividend the index will increase, but then we basically immediately take the dividend out
+				position.Index = (position.Value + valueUSD) * position.Divisor
+				position.Divisor = position.Index / position.Value
+			}
 		}
 	case api.CONST_TXN_TYPE_CI:
 		log.Println("Run-ExecuteBookTransaction: Handling CONST_TXN_TYPE_CI")
@@ -340,6 +411,14 @@ func ExecuteBookTransaction(w http.ResponseWriter, r *http.Request) {
 			api.ErrorHttp(err, w, http.StatusInternalServerError)
 			return
 		}
+
+		if position.FXPositionID > 0 {
+			err = api.PutPosition(fxPosition.JsonPosition)
+			if err != nil {
+				api.ErrorHttp(err, w, http.StatusInternalServerError)
+				return
+			}
+		}
 	}
 
 	// Get and save the appropriate afters
@@ -373,6 +452,20 @@ func ExecuteBookTransaction(w http.ResponseWriter, r *http.Request) {
 			api.ErrorHttp(err, w, http.StatusInternalServerError)
 			return
 		}
+
+		if position.FXPositionID > 0 {
+			err = api.EnrichedPositionsByID(position.FXPositionID, &fxPosition)
+			if err != nil {
+				api.ErrorHttp(err, w, http.StatusInternalServerError)
+				return
+			}
+
+			ret.FXPositionAfter, err = json.Marshal(fxPosition)
+			if err != nil {
+				api.ErrorHttp(err, w, http.StatusInternalServerError)
+				return
+			}
+		}
 	}
 
 	// Save down the transaction
@@ -388,6 +481,65 @@ func ExecuteBookTransaction(w http.ResponseWriter, r *http.Request) {
 
 func ExecuteRollBackTransaction(w http.ResponseWriter, r *http.Request) {
 	api.Enter("Run-ExecuteRollBackTransaction", w, r)
+
+	var txn api.JsonTransaction
+	var portfolio api.JsonEnrichedPortfolio
+	var position api.JsonEnrichedPosition
+	var fxPosition api.JsonEnrichedPosition
+	err := api.TransactionsLast(&txn)
+	if err != nil {
+		api.ErrorHttp(err, w, http.StatusInternalServerError)
+		return
+	}
+
+	// Unmarshal the befores
+	err = json.Unmarshal(txn.PortfolioBefore, &portfolio)
+	if err != nil {
+		api.ErrorHttp(err, w, http.StatusInternalServerError)
+		return
+	}
+
+	err = json.Unmarshal(txn.PositionBefore, &position)
+	if err != nil {
+		api.ErrorHttp(err, w, http.StatusInternalServerError)
+		return
+	}
+
+	err = json.Unmarshal(txn.FXPositionBefore, &fxPosition)
+	if err != nil {
+		api.ErrorHttp(err, w, http.StatusInternalServerError)
+		return
+	}
+
+	// Save the befores
+	err = api.PutPortfolio(portfolio.JsonPortfolio)
+	if err != nil {
+		api.ErrorHttp(err, w, http.StatusInternalServerError)
+		return
+	}
+
+	if position.ID > 0 {
+		err = api.PutPosition(position.JsonPosition)
+		if err != nil {
+			api.ErrorHttp(err, w, http.StatusInternalServerError)
+			return
+		}
+
+		if fxPosition.ID > 0 {
+			err = api.PutPosition(fxPosition.JsonPosition)
+			if err != nil {
+				api.ErrorHttp(err, w, http.StatusInternalServerError)
+				return
+			}
+		}
+	}
+
+	// Delete the transaction
+	err = api.DeleteTransaction(txn.ID)
+	if err != nil {
+		api.ErrorHttp(err, w, http.StatusInternalServerError)
+		return
+	}
 
 	w.WriteHeader(http.StatusOK)
 	api.Exit("Run-ExecuteRollBackTransaction", nil)
