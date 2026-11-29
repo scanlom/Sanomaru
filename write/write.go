@@ -16,6 +16,7 @@ func setupRouter(router *mux.Router) {
 	router.HandleFunc("/blue-lion/write/market-data", MarketData).Methods("POST")
 	router.HandleFunc("/blue-lion/write/market-data-historical", MarketDataHistorical).Methods("POST")
 	router.HandleFunc("/blue-lion/write/market-data-historical/{id}", MarketDataHistoricalByID).Methods("PUT")
+	router.HandleFunc("/blue-lion/write/market-data-historical/{id}", MarketDataHistoricalByIDDelete).Methods("DELETE")
 	router.HandleFunc("/blue-lion/write/ref-data/{id}", RefDataByID).Methods("PUT")
 	router.HandleFunc("/blue-lion/write/ref-data", RefData).Methods("POST")
 	router.HandleFunc("/blue-lion/write/projections/{id}", ProjectionsByID).Methods("PUT")
@@ -177,6 +178,10 @@ func MarketDataHistorical(w http.ResponseWriter, r *http.Request) {
 func MarketDataHistoricalByID(w http.ResponseWriter, r *http.Request) {
 	var ret api.JsonMarketDataHistorical
 	RestHandlePut(w, r, "Write-MarketDataHistoricalByID", &ret, ret, "market_data_historical")
+}
+
+func MarketDataHistoricalByIDDelete(w http.ResponseWriter, r *http.Request) {
+	RestHandleDelete(w, r, "Write-MarketDataHistoricalByIDDelete", "market_data_historical")
 }
 
 func RefData(w http.ResponseWriter, r *http.Request) {
