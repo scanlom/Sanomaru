@@ -55,7 +55,7 @@ const CONST_FX_INR = 73.52
 const CONST_FX_JPY = 104.01
 const CONST_FX_SGD = 1.35
 
-const CONST_FUDGE = 0.0004
+const CONST_FUDGE = 0.0000004
 
 var CONST_FX_MAP = map[string]float64{
 	"1373.HK":    CONST_FX_HKD,

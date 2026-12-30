@@ -346,7 +346,7 @@ func ExecuteBookTransaction(w http.ResponseWriter, r *http.Request) {
 		} else {
 			portfolio.Cash += ret.Value
 		}
-		if !position.FX { // For FX buys and sells we don't track pnl
+		if !position.FX && position.Divisor > 0 { // For FX buys and sells and Managed we don't track pnl
 			position.AccumulatedDividends += valueUSD
 			// A dividend may come in after a position is sold down, we've decided to drop this for final index calculation, as there is no good way to handle it
 			if position.Value > 0.0 {
